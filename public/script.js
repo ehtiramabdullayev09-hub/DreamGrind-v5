@@ -2073,7 +2073,7 @@ async function renderGrindPointsPanel() {
         const data = await response.json();
         if (!response.ok || !data.order) {
           const message = response.status === 401
-            ? (langAz ? 'Şəxsi izləmə linkindən istifadə edin və ya hesabınıza daxil olun.' : 'Use your private tracking link or sign in to track this order.')
+            ? (langAz ? 'Sifarişi verdiyiniz eyni brauzerdən istifadə edin və ya şəxsi izləmə linkini açın.' : 'Use the same browser you used to place the order, or open your private tracking link.')
             : (langAz ? 'Sifariş tapılmadı. Sifariş nömrəsini yoxlayın.' : 'Order not found. Check your order number and try again.');
           $('trackingResult').innerHTML = '<p class="muted">' + message + '</p>'; return;
         }
