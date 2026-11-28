@@ -686,3 +686,18 @@ body { background:#fcfdfc; }
   .hero-brand-art .brand-art-star-one,
   .hero-brand-art .brand-art-star-two { animation:none; }
 }
+
+/* Restrained motion and social sign-in presentation inspired by the supplied reference. */
+@media (hover:hover) and (pointer:fine) {
+  .category-card:hover,.dg-edit-collection:hover,.contact-option:hover { transform:translateY(-4px);box-shadow:0 16px 34px rgba(3,22,38,.12),0 0 0 1px rgba(28,190,156,.13); }
+  .dg-social-button:not(:disabled):hover { transform:translateY(-2px);box-shadow:0 10px 24px rgba(3,22,38,.12); }
+}
+.dg-social-divider { display:flex;align-items:center;gap:12px;margin:18px 0 12px;color:var(--muted,#788998);font-size:12px; }
+.dg-social-divider::before,.dg-social-divider::after { content:"";height:1px;flex:1;background:rgba(120,137,152,.25); }
+.dg-social-auth { display:grid;gap:9px; }
+.dg-social-button { display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:48px;padding:10px 14px;border:1px solid rgba(120,137,152,.3);border-radius:12px;background:rgba(255,255,255,.82);color:#142b3b;font:inherit;font-weight:700;transition:transform .25s ease,box-shadow .25s ease; }
+.dg-social-button:disabled { opacity:.62;cursor:not-allowed; }
+.dg-social-button small { margin-left:auto;font-size:10px;font-weight:600;opacity:.7; }
+.dg-google-mark { font-size:18px;font-weight:900;color:#4285f4; }
+.dg-apple-mark { font-size:17px;color:#111; }
+@media (prefers-reduced-motion:reduce) { .category-card,.dg-edit-collection,.contact-option,.track-card,.newsletter-card,.dg-social-button { transition:none!important;transform:none!important; } }
