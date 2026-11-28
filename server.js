@@ -984,48 +984,23 @@ app.get('/api/orders/me', requireAuth, (req, res) => {
 app.post('/api/orders/track/:code', orderLimiter, (req, res) => {
   const code = String(req.params.code || '').trim().toUpperCase();
   const order = db.data.orders.find(o => o.id === code);
-  if (!order) {
-    return res.status(404).json({ error: 'Order not found. Check the order number and try again.' });
-  }
-
+  if (!order) return res.status(404).json({ error: 'Order not found. Check the order number and try again.' });
   const currentUser = getSessionUser(req);
   const isOwnerSession = Boolean(currentUser && order.userId && currentUser.id === order.userId);
   const submittedTrackingToken = typeof req.body?.trackingToken === 'string' ? req.body.trackingToken.trim() : '';
-  const trackingRecord = db.data.orderTrackingTokens?.[order.id];
-  const expectedTrackingHash = trackingRecord?.hash || null;
-  const submittedTrackingHash = submittedTrackingToken
-    ? createHash('sha256').update(submittedTrackingToken).digest('hex')
-    : '';
-  const validTrackingToken = Boolean(
-    expectedTrackingHash &&
-    submittedTrackingHash &&
-    expectedTrackingHash.length === submittedTrackingHash.length &&
-    timingSafeEqual(Buffer.from(expectedTrackingHash, 'hex'), Buffer.from(submittedTrackingHash, 'hex'))
-  );
-  const submittedEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-  const validEmailFallback = Boolean(
-    submittedEmail &&
-    order.email &&
-    submittedEmail === String(order.email).trim().toLowerCase()
-  );
-
-  // Existing account owners may track their own orders. Guests must prove possession
-  // of the one-time-secret tracking token or the checkout email address.
-  if (!isOwnerSession && !validTrackingToken && !validEmailFallback) {
-    return res.status(401).json({ error: 'Enter the checkout email address or use your private tracking link.' });
+  const expectedTrackingHash = db.data.orderTrackingTokens?.[order.id]?.hash || null;
+  const submittedTrackingHash = submittedTrackingToken ? createHash('sha256').update(submittedTrackingToken).digest('hex') : '';
+  let validTrackingToken = false;
+  if (expectedTrackingHash && /^[a-f0-9]{64}$/i.test(expectedTrackingHash) && /^[a-f0-9]{64}$/i.test(submittedTrackingHash)) {
+    validTrackingToken = timingSafeEqual(Buffer.from(expectedTrackingHash, 'hex'), Buffer.from(submittedTrackingHash, 'hex'));
   }
-
-  // Public tracking returns delivery/payment status only, never customer contact or address details.
+  // Guest orders require their private token. An order number alone must not expose another customer's data.
+  if (!isOwnerSession && !validTrackingToken) return res.status(401).json({ error: 'Use your private tracking link or sign in to track this order.' });
   res.set('Cache-Control', 'no-store');
   return res.json({ order: {
-    id: order.id,
-    status: order.status,
-    paymentStatus: order.paymentStatus,
-    createdAt: order.createdAt,
-    trackingNumber: order.trackingNumber || null,
-    trackingUrl: order.trackingUrl || null,
-    total: order.total,
-    currency: order.currency || 'AZN'
+    id: order.id, status: order.status, paymentStatus: order.paymentStatus, createdAt: order.createdAt,
+    trackingNumber: order.trackingNumber || null, trackingUrl: order.trackingUrl || null,
+    total: order.total, currency: order.currency || 'AZN'
   } });
 });
 
