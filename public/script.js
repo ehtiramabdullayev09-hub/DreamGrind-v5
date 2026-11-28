@@ -1853,11 +1853,25 @@ async function renderGrindPointsPanel() {
   $('modalRoot').innerHTML = `<div class="modal-overlay" onclick="closeModal(event)"><div class="modal"><div class="modal-head"><h2>My account</h2><button class="close-btn" onclick="closeModal()">✕</button></div>${user ? accountHome(user) + '<div id="grindPointsMount"></div>' : accountForms()}</div></div>`;
   if (user) renderGrindPointsPanel(); else showLoginForm();
 }
-    function accountForms() { const az = localStorage.getItem('dg_language') === 'az'; return `<div class="account-tabs"><button id="loginTab" class="account-tab active" onclick="showLoginForm()">${az ? 'Daxil ol' : 'Login'}</button><button id="registerTab" class="account-tab" onclick="showRegisterForm()">${az ? 'Hesab yarat' : 'Create account'}</button></div><div id="accountBody"></div><div class="note-box" style="margin-top:12px">${az ? 'Şifrəniz serverdə təhlükəsiz idarə olunur.' : 'Your password is handled securely by the server.'}</div>` }
-    function showLoginForm() { $('loginTab').classList.add('active'); $('registerTab').classList.remove('active'); $('accountBody').innerHTML = `<form class="form-grid" onsubmit="loginUser(event)"><label>Email<input id="loginEmail" type="email" required autocomplete="email"></label><label>Password<input id="loginPassword" type="password" required autocomplete="current-password"></label><button class="primary-button" type="submit">Login</button></form>`; }
-    function showRegisterForm() { $('loginTab').classList.remove('active'); $('registerTab').classList.add('active'); $('accountBody').innerHTML = `<form class="form-grid" onsubmit="registerUser(event)"><label>Full name<input id="regName" required autocomplete="name"></label><label>Email<input id="regEmail" type="email" required autocomplete="email"></label><label>Password<input id="regPassword" minlength="8" type="password" required autocomplete="new-password"></label><button class="primary-button" type="submit">Create account</button></form>`; }
+    function accountForms() {
+      const az = localStorage.getItem('dg_language') === 'az';
+      return `<div class="account-tabs"><button id="loginTab" class="account-tab active" onclick="showLoginForm()">${az ? 'Daxil ol' : 'Login'}</button><button id="registerTab" class="account-tab" onclick="showRegisterForm()">${az ? 'Hesab yarat' : 'Create account'}</button></div><div id="accountBody"></div><div class="note-box" style="margin-top:12px">${az ? 'Şifrəniz serverdə təhlükəsiz idarə olunur.' : 'Your password is handled securely by the server.'}</div>`;
+    }
+    function socialAuthButtons(mode) {
+      const az = localStorage.getItem('dg_language') === 'az';
+      return `<div class="dg-social-divider"><span>${az ? 'və ya' : 'or'}</span></div><div class="dg-social-auth"><button type="button" class="dg-social-button" disabled title="Google OAuth setup required"><span class="dg-google-mark">G</span><span>${mode === 'signup' ? 'Sign up with Google' : 'Continue with Google'}</span><small>${az ? 'Tezliklə' : 'Setup needed'}</small></button><button type="button" class="dg-social-button" disabled title="Apple OAuth setup required"><span class="dg-apple-mark">●</span><span>${mode === 'signup' ? 'Sign up with Apple' : 'Continue with Apple'}</span><small>${az ? 'Tezliklə' : 'Setup needed'}</small></button></div>`;
+    }
+    function showLoginForm() {
+      $('loginTab').classList.add('active'); $('registerTab').classList.remove('active');
+      $('accountBody').innerHTML = `<form class="form-grid" onsubmit="loginUser(event)"><label>Email<input id="loginEmail" type="email" required autocomplete="email"></label><label>Password<input id="loginPassword" type="password" required autocomplete="current-password"></label><button class="primary-button" type="submit">Login</button></form>` + socialAuthButtons('login');
+    }
+    function showRegisterForm() {
+      $('loginTab').classList.remove('active'); $('registerTab').classList.add('active');
+      $('accountBody').innerHTML = `<form class="form-grid" onsubmit="registerUser(event)"><label>Full name<input id="regName" required autocomplete="name"></label><label>Email<input id="regEmail" type="email" required autocomplete="email"></label><label>Password<input id="regPassword" minlength="8" type="password" required autocomplete="new-password"></label><button class="primary-button" type="submit">Create account</button></form>` + socialAuthButtons('signup');
+    }
     async function registerUser(e) { e.preventDefault(); const r = await fetch('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ name: $('regName').value.trim(), email: $('regEmail').value.trim(), password: $('regPassword').value }) }); const d = await r.json(); if (!r.ok) { showToast(d.error || 'Unable to create account'); return; } await getCurrentUser(); showToast(localStorage.getItem('dg_language') === 'az' ? 'Hesab yaradıldı' : 'Account created'); await openAccount(); }
     async function loginUser(e) { e.preventDefault(); const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ email: $('loginEmail').value.trim(), password: $('loginPassword').value }) }); const d = await r.json(); if (!r.ok) { showToast(d.error || 'Unable to sign in'); return; } await getCurrentUser(); showToast(localStorage.getItem('dg_language') === 'az' ? 'Hesaba daxil oldunuz' : 'Logged in'); await openAccount(); }
+
     function accountHome(user) {
       const az = localStorage.getItem('dg_language') === 'az';
       return `<p>${az ? 'Xoş gəlmisiniz' : 'Welcome back'}, <strong>${escapeHtml(user.name)}</strong>.</p>
@@ -1879,10 +1893,8 @@ async function renderGrindPointsPanel() {
       $('modalRoot').querySelectorAll('[data-track-order]').forEach(button => {
         button.addEventListener('click', () => {
           const code = button.dataset.trackOrder || '';
-          const email = button.dataset.trackEmail || '';
           closeModal();
           $('trackInput').value = code;
-          $('trackEmail').value = email;
           location.hash = 'track';
           trackOrder();
         });
@@ -2041,76 +2053,51 @@ async function renderGrindPointsPanel() {
 
     async function trackOrder(event) {
       event?.preventDefault();
-      const code = $('trackInput').value.trim().toUpperCase();
+      const params = new URLSearchParams(location.search);
+      const linkToken = params.get('track') || '';
+      const code = ($('trackInput')?.value || params.get('order') || '').trim().toUpperCase();
       const langAz = localStorage.getItem('dg_language') === 'az';
       if (!code) {
         $('trackingResult').innerHTML = '<p class="muted">' + (langAz ? 'Sifariş nömrəsini daxil edin.' : 'Enter your order number.') + '</p>';
         return;
       }
-
       const button = $('track')?.querySelector('button[type="submit"]');
-      if (button) {
-        button.disabled = true;
-        button.textContent = langAz ? 'Yoxlanılır…' : 'Checking…';
-      }
+      if (button) { button.disabled = true; button.textContent = langAz ? 'Yoxlanılır…' : 'Checking…'; }
       $('trackingResult').innerHTML = '<p class="muted">' + (langAz ? 'Sifariş məlumatı yoxlanılır…' : 'Checking your order details…') + '</p>';
-
       try {
-        const trackingToken = sessionStorage.getItem('dg_checkout_tracking_token') || '';
-        const email = $('trackEmail')?.value.trim() || sessionStorage.getItem('dg_checkout_email') || '';
+        const trackingToken = linkToken || sessionStorage.getItem('dg_checkout_tracking_token') || '';
         const response = await fetch('/api/orders/track/' + encodeURIComponent(code), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ trackingToken, email }),
-          cache: 'no-store'
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
+          body: JSON.stringify({ trackingToken }), cache: 'no-store'
         });
         const data = await response.json();
-
         if (!response.ok || !data.order) {
           const message = response.status === 401
-            ? (langAz ? 'Sifarişi izləmək üçün checkout zamanı istifadə etdiyiniz e-poçt ünvanını daxil edin.' : 'Enter the email address used at checkout to track this order.')
-            : (langAz ? 'Sifariş tapılmadı. Sifariş nömrəsini yoxlayın.' : 'Order not found. Check the order number and try again.');
-          $('trackingResult').innerHTML = '<p class="muted">' + message + '</p>';
-          return;
+            ? (langAz ? 'Şəxsi izləmə linkindən istifadə edin və ya hesabınıza daxil olun.' : 'Use your private tracking link or sign in to track this order.')
+            : (langAz ? 'Sifariş tapılmadı. Sifariş nömrəsini yoxlayın.' : 'Order not found. Check your order number and try again.');
+          $('trackingResult').innerHTML = '<p class="muted">' + message + '</p>'; return;
         }
-
         const order = data.order;
         const paymentLabel = order.paymentStatus === 'Paid' ? (langAz ? 'Ödənilib' : 'Paid')
           : order.paymentStatus === 'Refunded' ? (langAz ? 'Geri ödənilib' : 'Refunded')
           : order.paymentStatus === 'Failed' ? (langAz ? 'Ödəniş tamamlanmayıb' : 'Payment not completed')
           : (langAz ? 'Ödəniş təsdiqi gözlənilir' : 'Awaiting payment confirmation');
-
         const safeTrackingUrl = /^https:\/\//i.test(String(order.trackingUrl || '')) ? String(order.trackingUrl) : '';
         const carrierMarkup = order.trackingNumber
           ? '<div class="note-box" style="margin-top:12px"><strong>' + (langAz ? 'Daşıyıcının izləmə nömrəsi' : 'Carrier tracking number') + '</strong><br><span>' + escapeHtml(order.trackingNumber) + '</span>' +
-            (safeTrackingUrl ? '<p style="margin:10px 0 0"><a href="' + escapeHtml(safeTrackingUrl) + '" target="_blank" rel="noopener noreferrer">' + (langAz ? 'Daşıyıcıda izlə ↗' : 'Track with carrier ↗') + '</a></p>' : '') +
-            '</div>'
+            (safeTrackingUrl ? '<p style="margin:10px 0 0"><a href="' + escapeHtml(safeTrackingUrl) + '" target="_blank" rel="noopener noreferrer">' + (langAz ? 'Daşıyıcıda izlə ↗' : 'Track with carrier ↗') + '</a></p>' : '') + '</div>'
           : '<p class="muted" style="margin-top:12px">' + (langAz ? 'Daşıyıcı izləmə nömrəsi sifarişə əlavə ediləndə burada görünəcək.' : 'Carrier tracking details will appear here once they are added to your order.') + '</p>';
-
         const totalMarkup = Number.isFinite(Number(order.total))
-          ? '<p><strong>' + (langAz ? 'Yekun məbləğ:' : 'Order total:') + '</strong> ' + money(Number(order.total), order.currency || 'AZN') + '</p>'
-          : '';
-
-        $('trackingResult').innerHTML =
-          '<div class="tracking-result">' +
-            '<div class="tracking-meta">' +
-              '<div><strong>' + (langAz ? 'Sifariş' : 'Order') + ' ' + escapeHtml(order.id) + '</strong>' +
-              '<div class="muted">' + (langAz ? 'Yaradılma tarixi' : 'Created') + ' ' + new Date(order.createdAt).toLocaleString() + '</div></div>' +
-              '<div class="tracking-status">' + escapeHtml(order.status) + '</div>' +
-            '</div>' +
-            '<p><strong>' + (langAz ? 'Ödəniş:' : 'Payment:') + '</strong> ' + escapeHtml(paymentLabel) + '</p>' +
-            totalMarkup + carrierMarkup +
-          '</div>';
+          ? '<p><strong>' + (langAz ? 'Yekun məbləğ:' : 'Order total:') + '</strong> ' + money(Number(order.total), order.currency || 'AZN') + '</p>' : '';
+        $('trackingResult').innerHTML = '<div class="tracking-result"><div class="tracking-meta"><div><strong>' + (langAz ? 'Sifariş' : 'Order') + ' ' + escapeHtml(order.id) + '</strong><div class="muted">' + (langAz ? 'Yaradılma tarixi' : 'Created') + ' ' + new Date(order.createdAt).toLocaleString() + '</div></div><div class="tracking-status">' + escapeHtml(order.status) + '</div></div><p><strong>' + (langAz ? 'Ödəniş:' : 'Payment:') + '</strong> ' + escapeHtml(paymentLabel) + '</p>' + totalMarkup + carrierMarkup + '</div>';
       } catch (error) {
         console.error('ORDER TRACKING ERROR:', error);
         $('trackingResult').innerHTML = '<p class="muted">' + (langAz ? 'Sifarişi yoxlamaq mümkün olmadı. Yenidən cəhd edin.' : 'Unable to check your order right now. Please try again.') + '</p>';
       } finally {
-        if (button) {
-          button.disabled = false;
-          button.textContent = langAz ? 'Sifarişi izlə' : 'Track order';
-        }
+        if (button) { button.disabled = false; button.textContent = langAz ? 'Sifarişi izlə' : 'Track order'; }
       }
     }
+
 
     function showPolicy(type) {
   const copy = {
