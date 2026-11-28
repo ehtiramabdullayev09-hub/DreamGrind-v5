@@ -818,14 +818,22 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
   db.data.orderTrackingTokens[order.id] = {
     hash: trackingTokenHash,
     createdAt: new Date().toISOString(),
-    // Used as a fallback if a legacy checkout token record is unavailable.
-    expiresAt: Date.now() + 30 * 60 * 1000
+    // Guest tracking remains available for 90 days on the ordering browser.
+    expiresAt: Date.now() + 90 * 24 * 60 * 60 * 1000
   };
   db.data.checkoutTokens[order.id] = {
     hash: createHash('sha256').update(checkoutToken).digest('hex'),
     expiresAt: Date.now() + 30 * 60 * 1000
   };
   await db.write();
+  // Keep the guest tracking secret in an HttpOnly cookie scoped only to this order's tracking endpoint.
+  res.cookie(`dg_track_${order.id}`, trackingToken, {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'lax',
+    maxAge: 90 * 24 * 60 * 60 * 1000,
+    path: `/api/orders/track/${encodeURIComponent(order.id)}`
+  });
   res.status(201).json({
     order: { id: order.id, status: order.status, createdAt: order.createdAt, total: order.total, subtotal: order.subtotal, loyaltyPointsRedeemed: order.loyaltyPointsRedeemed, loyaltyDiscountAzn: order.loyaltyDiscountAzn },
     requiresShippingQuote: false,
@@ -987,15 +995,18 @@ app.post('/api/orders/track/:code', orderLimiter, (req, res) => {
   if (!order) return res.status(404).json({ error: 'Order not found. Check the order number and try again.' });
   const currentUser = getSessionUser(req);
   const isOwnerSession = Boolean(currentUser && order.userId && currentUser.id === order.userId);
-  const submittedTrackingToken = typeof req.body?.trackingToken === 'string' ? req.body.trackingToken.trim() : '';
+  const cookieToken = req.cookies?.[`dg_track_${order.id}`] || '';
+  const bodyToken = typeof req.body?.trackingToken === 'string' ? req.body.trackingToken.trim() : '';
+  const submittedTrackingToken = bodyToken || cookieToken;
   const expectedTrackingHash = db.data.orderTrackingTokens?.[order.id]?.hash || null;
+  const trackingRecordExpiresAt = Number(db.data.orderTrackingTokens?.[order.id]?.expiresAt || 0);
   const submittedTrackingHash = submittedTrackingToken ? createHash('sha256').update(submittedTrackingToken).digest('hex') : '';
   let validTrackingToken = false;
-  if (expectedTrackingHash && /^[a-f0-9]{64}$/i.test(expectedTrackingHash) && /^[a-f0-9]{64}$/i.test(submittedTrackingHash)) {
+  if (trackingRecordExpiresAt > Date.now() && expectedTrackingHash && /^[a-f0-9]{64}$/i.test(expectedTrackingHash) && /^[a-f0-9]{64}$/i.test(submittedTrackingHash)) {
     validTrackingToken = timingSafeEqual(Buffer.from(expectedTrackingHash, 'hex'), Buffer.from(submittedTrackingHash, 'hex'));
   }
-  // Guest orders require their private token. An order number alone must not expose another customer's data.
-  if (!isOwnerSession && !validTrackingToken) return res.status(401).json({ error: 'Use your private tracking link or sign in to track this order.' });
+  // Owners use their session; guests use the HttpOnly cookie or private token. Never expose data from an order number alone.
+  if (!isOwnerSession && !validTrackingToken) return res.status(401).json({ error: 'Use the same browser you used to place the order, or open your private tracking link.' });
   res.set('Cache-Control', 'no-store');
   return res.json({ order: {
     id: order.id, status: order.status, paymentStatus: order.paymentStatus, createdAt: order.createdAt,
