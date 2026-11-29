@@ -698,6 +698,6 @@ body { background:#fcfdfc; }
 .dg-social-button { display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:48px;padding:10px 14px;border:1px solid rgba(120,137,152,.3);border-radius:12px;background:rgba(255,255,255,.82);color:#142b3b;font:inherit;font-weight:700;transition:transform .25s ease,box-shadow .25s ease; }
 .dg-social-button:disabled { opacity:.62;cursor:not-allowed; }
 .dg-social-button small { margin-left:auto;font-size:10px;font-weight:600;opacity:.7; }
-.dg-google-mark { font-size:18px;font-weight:900;color:#4285f4; }
-.dg-apple-mark { font-size:17px;color:#111; }
+.dg-google-mark { display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;flex:0 0 20px; }
+.dg-google-mark svg { display:block;width:20px;height:20px; }
 @media (prefers-reduced-motion:reduce) { .category-card,.dg-edit-collection,.contact-option,.track-card,.newsletter-card,.dg-social-button { transition:none!important;transform:none!important; } }
