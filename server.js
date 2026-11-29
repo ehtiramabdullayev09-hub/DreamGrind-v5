@@ -313,6 +313,70 @@ const messageSchema = z.object({
   email: emailSchema.optional(),
   text: z.string().trim().min(1).max(2000)
 });
+function oauthBase64Url(value) {
+  return Buffer.from(value).toString('base64').replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+}
+function appleClientSecret() {
+  if (!APPLE_AUTH_ENABLED) throw new Error('Apple Sign in is not configured.');
+  const now = Math.floor(Date.now() / 1000);
+  const header = oauthBase64Url(JSON.stringify({ alg: 'ES256', kid: APPLE_KEY_ID }));
+  const payload = oauthBase64Url(JSON.stringify({
+    iss: APPLE_TEAM_ID, iat: now, exp: now + 300,
+    aud: 'https://appleid.apple.com', sub: APPLE_CLIENT_ID
+  }));
+  const unsigned = header + '.' + payload;
+  const signature = createSign('SHA256').update(unsigned).sign({ key: APPLE_PRIVATE_KEY, dsaEncoding: 'ieee-p1363' });
+  return unsigned + '.' + oauthBase64Url(signature);
+}
+function oauthStateCookie(res, provider, state, nonce = '') {
+  res.cookie('dg_oauth_state', JSON.stringify({ provider, state, nonce }), {
+    httpOnly: true, secure: true, sameSite: 'lax', maxAge: 10 * 60 * 1000, path: '/'
+  });
+}
+function verifyOAuthState(req, res, provider, receivedState) {
+  const stored = req.cookies?.dg_oauth_state;
+  res.clearCookie('dg_oauth_state', { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
+  if (!stored || !receivedState) return false;
+  try {
+    const parsed = JSON.parse(stored);
+    return parsed.provider === provider && parsed.state === receivedState;
+  } catch { return false; }
+}
+async function findOrCreateSocialUser({ provider, subject, email, name }) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!subject || !email || !emailSchema.safeParse(normalizedEmail).success) throw new Error('The identity provider did not return a verified email address.');
+  const providerKey = provider === 'google' ? 'googleId' : 'appleId';
+  let user = db.data.users.find(item => item[providerKey] === subject);
+  if (user) {
+    if (user.email !== normalizedEmail) {
+      if (db.data.users.some(item => item.id !== user.id && item.email === normalizedEmail)) throw new Error('This email already belongs to another account. Sign in with your existing method first.');
+      user.email = normalizedEmail;
+    }
+  } else {
+    user = db.data.users.find(item => item.email === normalizedEmail);
+    if (user) {
+      if (user[providerKey] && user[providerKey] !== subject) throw new Error('This email is already linked to a different social account.');
+      user[providerKey] = subject;
+      if (!user.name && name) user.name = String(name).slice(0, 80);
+    } else {
+      user = {
+        id: nextId('USR', db.data.users),
+        name: String(name || normalizedEmail.split('@')[0]).trim().slice(0, 80) || 'Customer',
+        email: normalizedEmail, passwordHash: null, role: 'customer', loyaltyPoints: 0,
+        [providerKey]: subject, createdAt: new Date().toISOString()
+      };
+      db.data.users.push(user);
+    }
+  }
+  user[providerKey] = subject;
+  await db.write();
+  return user;
+}
+function safeReturnPath(value) {
+  const path = String(value || '/');
+  return path.startsWith('/') && !path.startsWith('//') && !path.includes('\\\\') ? path : '/';
+}
+
 function createEpointSignature(data) {
   if (!EPOINT_PRIVATE_KEY) {
     throw new Error('EPOINT_PRIVATE_KEY is not configured.');
