@@ -367,12 +367,16 @@ function oauthStateCookie(res, provider, state, nonce = '') {
 }
 function verifyOAuthState(req, res, provider, receivedState) {
   const stored = req.cookies?.dg_oauth_state;
-  res.clearCookie('dg_oauth_state', { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
   if (!stored || !receivedState) return false;
   try {
     const parsed = JSON.parse(stored);
-    return parsed.provider === provider && parsed.state === receivedState;
-  } catch { return false; }
+    const valid = parsed.provider === provider && parsed.state === receivedState;
+    res.clearCookie('dg_oauth_state', { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
+    return valid ? parsed : false;
+  } catch {
+    res.clearCookie('dg_oauth_state', { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
+    return false;
+  }
 }
 async function findOrCreateSocialUser({ provider, subject, email, name }) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
