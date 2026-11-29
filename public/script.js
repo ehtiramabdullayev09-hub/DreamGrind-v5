@@ -1280,8 +1280,8 @@ function renderProductPage(id) {
             ${variants}
             <div class="product-page-quantity"><label for="detailQty" class="product-page-label">Quantity</label><input id="detailQty" type="number" min="1" max="20" value="1" inputmode="numeric"></div>
             <div class="detail-actions product-page-desktop-actions">
-              <button class="primary-button full dg-add-button" type="button" onclick="addProductFromDetail(${p.id})" ${availableInMarket?'':'disabled'}>Add to cart</button>
-              <button class="buy-now-button full dg-buy-button" type="button" onclick="buyNowFromDetail(${p.id})" ${availableInMarket?'':'disabled'}>Buy now <span aria-hidden="true">→</span></button>
+              <button class="primary-button full dg-add-button" type="button" onclick="addProductFromDetail(${p.id})" ${availableInMarket?'':'disabled'}>${localStorage.getItem('dg_language') === 'az' ? 'Səbətə əlavə et' : 'Add to cart'}</button>
+              <button class="buy-now-button full dg-buy-button" type="button" onclick="buyNowFromDetail(${p.id})" ${availableInMarket?'':'disabled'}>${localStorage.getItem('dg_language') === 'az' ? 'İndi al' : 'Buy now'} <span aria-hidden="true">→</span></button>
             </div>
             <div class="dg-trust-mini"><span>✓ Secure Epoint payment</span><span>✓ Guest checkout</span><span>✓ Direct customer support</span></div>
             ${overviewMarkup ? `<section class="product-page-details-text"><h2 class="product-page-section-title">Product details</h2>${overviewMarkup}</section>` : ''}
@@ -1298,8 +1298,8 @@ function renderProductPage(id) {
         </section>
       </div>
       <div class="product-page-sticky-actions" aria-label="Purchase actions">
-        <button class="product-page-mobile-add" type="button" onclick="addProductFromDetail(${p.id})" ${availableInMarket?'':'disabled'}>Add to cart</button>
-        <button class="product-page-mobile-buy" type="button" onclick="buyNowFromDetail(${p.id})" ${availableInMarket?'':'disabled'}>Buy now →</button>
+        <button class="product-page-mobile-add" type="button" onclick="addProductFromDetail(${p.id})" ${availableInMarket?'':'disabled'}>${localStorage.getItem('dg_language') === 'az' ? 'Səbətə əlavə et' : 'Add to cart'}</button>
+        <button class="product-page-mobile-buy" type="button" onclick="buyNowFromDetail(${p.id})" ${availableInMarket?'':'disabled'}>${localStorage.getItem('dg_language') === 'az' ? 'İndi al' : 'Buy now'} →</button>
       </div>
     </section>`;
 
