@@ -180,7 +180,7 @@ app.use((req, res, next) => {
     "base-uri 'self'",
     "object-src 'none'",
     "frame-ancestors 'none'",
-    "form-action 'self' https://epoint.az",
+    "form-action 'self' https://epoint.az https://appleid.apple.com",
     "img-src 'self' data: blob: https://images.unsplash.com https://*.unsplash.com",
     "style-src 'self' 'unsafe-inline'",
     "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com",
