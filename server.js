@@ -331,7 +331,7 @@ async function verifyProviderIdToken(token, provider, expectedNonce = '') {
     : { issuer: 'https://appleid.apple.com', audience: APPLE_CLIENT_ID, jwks: 'https://appleid.apple.com/auth/keys' };
   if (claims.iss !== config.issuer || claims.aud !== config.audience || !claims.sub) throw new Error('Identity token claims are invalid.');
   if (Number(claims.exp || 0) <= Math.floor(Date.now() / 1000)) throw new Error('Identity token has expired.');
-  if (claims.nonce && expectedNonce && claims.nonce !== expectedNonce) throw new Error('Identity token nonce did not match.');
+  if (expectedNonce && claims.nonce !== expectedNonce) throw new Error('Identity token nonce did not match.');
   const jwksResponse = await fetch(config.jwks);
   const jwks = await jwksResponse.json();
   if (!jwksResponse.ok || !Array.isArray(jwks.keys)) throw new Error('Unable to load identity provider signing keys.');
