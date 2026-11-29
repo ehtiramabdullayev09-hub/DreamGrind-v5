@@ -663,8 +663,8 @@ app.get('/api/auth/apple', authLimiter, (req, res) => {
 app.get('/api/auth/apple/callback', authLimiter, async (req, res) => {
   try {
     if (!APPLE_AUTH_ENABLED) return res.status(503).send('Apple sign-in is not configured yet.');
-    const state = String(req.body?.state || '');
-    const code = String(req.body?.code || '');
+    const state = String(req.query?.state || '');
+    const code = String(req.query?.code || '');
     const oauthRecord = verifyOAuthState(req, res, 'apple', state);
     if (!oauthRecord || !code) return res.status(400).send('Apple sign-in could not be verified. Please try again.');
     req.oauthNonce = oauthRecord.nonce || '';
@@ -684,7 +684,7 @@ app.get('/api/auth/apple/callback', authLimiter, async (req, res) => {
     if (!claims.sub || claims.email_verified !== true && claims.email_verified !== 'true') return res.status(401).send('Apple identity could not be verified.');
     let appleName = '';
     try {
-      const userPayload = typeof req.body.user === 'string' ? JSON.parse(req.body.user) : req.body.user;
+      const userPayload = typeof req.query.user === 'string' ? JSON.parse(req.query.user) : req.query.user;
       appleName = [userPayload?.name?.firstName, userPayload?.name?.lastName].filter(Boolean).join(' ');
     } catch {}
     const user = await findOrCreateSocialUser({ provider: 'apple', subject: claims.sub, email: claims.email, name: appleName });
