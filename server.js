@@ -327,10 +327,10 @@ async function verifyProviderIdToken(token, provider, expectedNonce = '') {
   const header = decodeJwtPayloadPart(headerPart);
   const claims = decodeJwtPayloadPart(payloadPart);
   const config = provider === 'google'
-    ? { alg: 'RS256', kty: 'RSA', issuer: 'https://accounts.google.com', audience: GOOGLE_CLIENT_ID, jwks: 'https://www.googleapis.com/oauth2/v3/certs' }
-    : { alg: 'ES256', kty: 'EC', issuer: 'https://appleid.apple.com', audience: APPLE_CLIENT_ID, jwks: 'https://appleid.apple.com/auth/keys' };
+    ? { alg: 'RS256', kty: 'RSA', issuers: ['https://accounts.google.com', 'accounts.google.com'], audience: GOOGLE_CLIENT_ID, jwks: 'https://www.googleapis.com/oauth2/v3/certs' }
+    : { alg: 'RS256', kty: 'RSA', issuers: ['https://appleid.apple.com'], audience: APPLE_CLIENT_ID, jwks: 'https://appleid.apple.com/auth/keys' };
   if (header.alg !== config.alg) throw new Error('Identity token algorithm is not supported.');
-  if (claims.iss !== config.issuer || claims.aud !== config.audience || !claims.sub) throw new Error('Identity token claims are invalid.');
+  if (!config.issuers.includes(claims.iss) || claims.aud !== config.audience || !claims.sub) throw new Error('Identity token claims are invalid.');
   if (Number(claims.exp || 0) <= Math.floor(Date.now() / 1000)) throw new Error('Identity token has expired.');
   if (expectedNonce && claims.nonce !== expectedNonce && claims.nonce !== createHash('sha256').update(expectedNonce).digest('hex')) throw new Error('Identity token nonce did not match.');
   const jwksResponse = await fetch(config.jwks);
@@ -339,14 +339,12 @@ async function verifyProviderIdToken(token, provider, expectedNonce = '') {
   const jwk = jwks.keys.find(item => item.kid === header.kid && item.kty === config.kty && (config.kty !== 'EC' || item.crv === 'P-256'));
   if (!jwk) throw new Error('Identity token signing key was not found.');
   const key = createPublicKey({ key: jwk, format: 'jwk' });
-  const verifier = createVerify(provider === 'google' ? 'RSA-SHA256' : 'SHA256');
+  const verifier = createVerify('RSA-SHA256');
   verifier.update(headerPart + '.' + payloadPart);
   verifier.end();
   const normalizedSignature = signaturePart.replace(/-/g, '+').replace(/_/g, '/');
   const signature = Buffer.from(normalizedSignature + '='.repeat((4 - normalizedSignature.length % 4) % 4), 'base64');
-  const signatureValid = provider === 'google'
-    ? verifier.verify(key, signature)
-    : verifier.verify(key, signature, { dsaEncoding: 'ieee-p1363' });
+  const signatureValid = verifier.verify(key, signature);
   if (!signatureValid) throw new Error('Identity token signature is invalid.');
   return claims;
 }
@@ -364,7 +362,11 @@ function appleClientSecret() {
 }
 function oauthStateCookie(res, provider, state, nonce = '') {
   res.cookie('dg_oauth_state', JSON.stringify({ provider, state, nonce }), {
-    httpOnly: true, secure: true, sameSite: 'lax', maxAge: 10 * 60 * 1000, path: '/'
+    httpOnly: true,
+    secure: true,
+    sameSite: provider === 'apple' ? 'none' : 'lax',
+    maxAge: 10 * 60 * 1000,
+    path: '/'
   });
 }
 function verifyOAuthState(req, res, provider, receivedState) {
@@ -373,10 +375,10 @@ function verifyOAuthState(req, res, provider, receivedState) {
   try {
     const parsed = JSON.parse(stored);
     const valid = parsed.provider === provider && parsed.state === receivedState;
-    res.clearCookie('dg_oauth_state', { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
+    res.clearCookie('dg_oauth_state', { httpOnly: true, secure: true, sameSite: provider === 'apple' ? 'none' : 'lax', path: '/' });
     return valid ? parsed : false;
   } catch {
-    res.clearCookie('dg_oauth_state', { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
+    res.clearCookie('dg_oauth_state', { httpOnly: true, secure: true, sameSite: provider === 'apple' ? 'none' : 'lax', path: '/' });
     return false;
   }
 }
@@ -650,25 +652,26 @@ app.get('/api/auth/apple', authLimiter, (req, res) => {
   if (!APPLE_AUTH_ENABLED) return res.status(503).send('Apple sign-in is not configured yet.');
   const state = randomBytes(32).toString('hex');
   const nonce = randomBytes(32).toString('hex');
+  const appleNonce = createHash('sha256').update(nonce).digest('hex');
   oauthStateCookie(res, 'apple', state, nonce);
   const url = new URL('https://appleid.apple.com/auth/authorize');
   url.search = new URLSearchParams({
     client_id: APPLE_CLIENT_ID,
     redirect_uri: PUBLIC_SITE_URL + '/api/auth/apple/callback',
     response_type: 'code',
-    response_mode: 'query',
+    response_mode: 'form_post',
     scope: 'name email',
     state,
-    nonce
+    nonce: appleNonce
   }).toString();
   res.redirect(url.toString());
 });
 
-app.get('/api/auth/apple/callback', authLimiter, async (req, res) => {
+app.post('/api/auth/apple/callback', authLimiter, async (req, res) => {
   try {
     if (!APPLE_AUTH_ENABLED) return res.status(503).send('Apple sign-in is not configured yet.');
-    const state = String(req.query?.state || '');
-    const code = String(req.query?.code || '');
+    const state = String(req.body?.state || '');
+    const code = String(req.body?.code || '');
     const oauthRecord = verifyOAuthState(req, res, 'apple', state);
     if (!oauthRecord || !code) return res.status(400).send('Apple sign-in could not be verified. Please try again.');
     req.oauthNonce = oauthRecord.nonce || '';
@@ -688,7 +691,7 @@ app.get('/api/auth/apple/callback', authLimiter, async (req, res) => {
     if (!claims.sub || claims.email_verified !== true && claims.email_verified !== 'true') return res.status(401).send('Apple identity could not be verified.');
     let appleName = '';
     try {
-      const userPayload = typeof req.query.user === 'string' ? JSON.parse(req.query.user) : req.query.user;
+      const userPayload = typeof req.body.user === 'string' ? JSON.parse(req.body.user) : req.body.user;
       appleName = [userPayload?.name?.firstName, userPayload?.name?.lastName].filter(Boolean).join(' ');
     } catch {}
     const user = await findOrCreateSocialUser({ provider: 'apple', subject: claims.sub, email: claims.email, name: appleName });
