@@ -10,7 +10,7 @@ import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { createDatabase } from './database.js';
 import { isValidGtin } from './lib/gtin.js';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual, createSign, createVerify } from 'node:crypto';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
