@@ -355,7 +355,6 @@ function appleClientSecret() {
     iss: APPLE_TEAM_ID, iat: now, exp: now + 300,
     aud: 'https://appleid.apple.com', sub: APPLE_CLIENT_ID
   }));
-
   const unsigned = header + '.' + payload;
   const signature = createSign('SHA256').update(unsigned).sign({ key: APPLE_PRIVATE_KEY, dsaEncoding: 'ieee-p1363' });
   return unsigned + '.' + oauthBase64Url(signature);
