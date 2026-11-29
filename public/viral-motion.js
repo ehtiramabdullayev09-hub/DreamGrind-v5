@@ -59,7 +59,7 @@
     const original = button.dataset.dgOriginalText || button.textContent;
     button.dataset.dgOriginalText = original;
     button.classList.add('dg-added');
-    button.textContent = '\\u2713';
+    button.textContent = '\u2713';
     window.setTimeout(() => {
       if (!button.isConnected) return;
       button.classList.remove('dg-added');
