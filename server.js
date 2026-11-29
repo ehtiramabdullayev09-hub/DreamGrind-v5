@@ -675,11 +675,9 @@ app.post('/api/auth/apple/callback', authLimiter, async (req, res) => {
     });
     const tokens = await tokenResponse.json();
     if (!tokenResponse.ok || !tokens.id_token) return res.status(401).send('Apple sign-in failed. Please try again.');
-    const payloadPart = String(tokens.id_token).split('.')[1] || '';
-    const claims = JSON.parse(Buffer.from(payloadPart.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
-    if (claims.iss !== 'https://appleid.apple.com' || claims.aud !== APPLE_CLIENT_ID || !claims.sub || claims.email_verified !== true && claims.email_verified !== 'true') {
-      return res.status(401).send('Apple identity could not be verified.');
-    }
+    const nonce = JSON.parse(req.cookies?.dg_oauth_state || '{}').nonce || '';
+    const claims = await verifyProviderIdToken(tokens.id_token, 'apple', nonce);
+    if (!claims.sub || claims.email_verified !== true && claims.email_verified !== 'true') return res.status(401).send('Apple identity could not be verified.');
     let appleName = '';
     try {
       const userPayload = typeof req.body.user === 'string' ? JSON.parse(req.body.user) : req.body.user;
