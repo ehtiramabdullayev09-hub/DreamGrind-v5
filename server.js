@@ -608,7 +608,9 @@ app.get('/api/auth/google/callback', authLimiter, async (req, res) => {
     if (!GOOGLE_AUTH_ENABLED) return res.status(503).send('Google sign-in is not configured yet.');
     const state = String(req.query.state || '');
     const code = String(req.query.code || '');
+    const oauthRecord = (() => { try { return JSON.parse(req.cookies?.dg_oauth_state || '{}'); } catch { return {}; } })();
     if (!verifyOAuthState(req, res, 'google', state) || !code) return res.status(400).send('Google sign-in could not be verified. Please try again.');
+    req.oauthNonce = oauthRecord.nonce || '';
     const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -625,7 +627,7 @@ app.get('/api/auth/google/callback', authLimiter, async (req, res) => {
     });
     const profile = await userInfoResponse.json();
     if (!userInfoResponse.ok || profile.email_verified !== true) return res.status(401).send('Google did not return a verified email address.');
-    const nonce = JSON.parse(req.cookies?.dg_oauth_state || '{}').nonce || '';
+    const nonce = req.oauthNonce || '';
     const claims = await verifyProviderIdToken(tokens.id_token, 'google', nonce);
     if (claims.sub !== profile.sub || claims.email !== profile.email || claims.email_verified !== true) return res.status(401).send('Google identity did not match the verified profile.');
     const user = await findOrCreateSocialUser({ provider: 'google', subject: claims.sub, email: claims.email, name: profile.name });
