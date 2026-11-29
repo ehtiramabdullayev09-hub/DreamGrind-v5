@@ -326,6 +326,7 @@ async function verifyProviderIdToken(token, provider, expectedNonce = '') {
   if (!headerPart || !payloadPart || !signaturePart) throw new Error('Invalid identity token.');
   const header = decodeJwtPayloadPart(headerPart);
   const claims = decodeJwtPayloadPart(payloadPart);
+  if (header.alg !== 'RS256') throw new Error('Identity token algorithm is not supported.');
   const config = provider === 'google'
     ? { issuer: 'https://accounts.google.com', audience: GOOGLE_CLIENT_ID, jwks: 'https://www.googleapis.com/oauth2/v3/certs' }
     : { issuer: 'https://appleid.apple.com', audience: APPLE_CLIENT_ID, jwks: 'https://appleid.apple.com/auth/keys' };
