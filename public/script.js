@@ -1859,7 +1859,9 @@ async function renderGrindPointsPanel() {
     }
     function socialAuthButtons(mode) {
       const az = localStorage.getItem('dg_language') === 'az';
-      return `<div class="dg-social-divider"><span>${az ? 'və ya' : 'or'}</span></div><div class="dg-social-auth"><button type="button" class="dg-social-button" disabled title="Google OAuth setup required"><span class="dg-google-mark">G</span><span>${mode === 'signup' ? 'Sign up with Google' : 'Continue with Google'}</span><small>${az ? 'Tezliklə' : 'Setup needed'}</small></button><button type="button" class="dg-social-button" disabled title="Apple OAuth setup required"><span class="dg-apple-mark">●</span><span>${mode === 'signup' ? 'Sign up with Apple' : 'Continue with Apple'}</span><small>${az ? 'Tezliklə' : 'Setup needed'}</small></button></div>`;
+      const googleLabel = mode === 'signup' ? (az ? 'Google ilə qeydiyyatdan keç' : 'Sign up with Google') : (az ? 'Google ilə davam et' : 'Continue with Google');
+      const appleLabel = mode === 'signup' ? (az ? 'Apple ilə qeydiyyatdan keç' : 'Sign up with Apple') : (az ? 'Apple ilə davam et' : 'Continue with Apple');
+      return `<div class="dg-social-divider"><span>${az ? 'və ya' : 'or'}</span></div><div class="dg-social-auth"><a class="dg-social-button" href="/api/auth/google"><span class="dg-google-mark">G</span><span>${googleLabel}</span></a><a class="dg-social-button" href="/api/auth/apple"><span class="dg-apple-mark">●</span><span>${appleLabel}</span></a></div>`;
     }
     function showLoginForm() {
       $('loginTab').classList.add('active'); $('registerTab').classList.remove('active');
