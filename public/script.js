@@ -1860,8 +1860,7 @@ async function renderGrindPointsPanel() {
     function socialAuthButtons(mode) {
       const az = localStorage.getItem('dg_language') === 'az';
       const googleLabel = mode === 'signup' ? (az ? 'Google ilə qeydiyyatdan keç' : 'Sign up with Google') : (az ? 'Google ilə davam et' : 'Continue with Google');
-      const appleLabel = mode === 'signup' ? (az ? 'Apple ilə qeydiyyatdan keç' : 'Sign up with Apple') : (az ? 'Apple ilə davam et' : 'Continue with Apple');
-      return `<div class="dg-social-divider"><span>${az ? 'və ya' : 'or'}</span></div><div class="dg-social-auth"><a class="dg-social-button" href="/api/auth/google"><span class="dg-google-mark">G</span><span>${googleLabel}</span></a><a class="dg-social-button" href="/api/auth/apple"><span class="dg-apple-mark">●</span><span>${appleLabel}</span></a></div>`;
+      return `<div class="dg-social-divider"><span>${az ? 'və ya' : 'or'}</span></div><div class="dg-social-auth"><a class="dg-social-button" href="/api/auth/google"><span class="dg-google-mark" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" focusable="false"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.25 5.48-4.72 7.18l7.62 5.91c4.45-4.1 7.14-10.15 7.14-17.56z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-3.02-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.89l-7.62-5.91c-2.11 1.41-4.8 2.25-8.29 2.25-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg></span><span>${googleLabel}</span></a></div>`;
     }
     function showLoginForm() {
       $('loginTab').classList.add('active'); $('registerTab').classList.remove('active');
