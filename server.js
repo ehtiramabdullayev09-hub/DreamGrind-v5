@@ -326,25 +326,28 @@ async function verifyProviderIdToken(token, provider, expectedNonce = '') {
   if (!headerPart || !payloadPart || !signaturePart) throw new Error('Invalid identity token.');
   const header = decodeJwtPayloadPart(headerPart);
   const claims = decodeJwtPayloadPart(payloadPart);
-  if (header.alg !== 'RS256') throw new Error('Identity token algorithm is not supported.');
   const config = provider === 'google'
-    ? { issuer: 'https://accounts.google.com', audience: GOOGLE_CLIENT_ID, jwks: 'https://www.googleapis.com/oauth2/v3/certs' }
-    : { issuer: 'https://appleid.apple.com', audience: APPLE_CLIENT_ID, jwks: 'https://appleid.apple.com/auth/keys' };
+    ? { alg: 'RS256', kty: 'RSA', issuer: 'https://accounts.google.com', audience: GOOGLE_CLIENT_ID, jwks: 'https://www.googleapis.com/oauth2/v3/certs' }
+    : { alg: 'ES256', kty: 'EC', issuer: 'https://appleid.apple.com', audience: APPLE_CLIENT_ID, jwks: 'https://appleid.apple.com/auth/keys' };
+  if (header.alg !== config.alg) throw new Error('Identity token algorithm is not supported.');
   if (claims.iss !== config.issuer || claims.aud !== config.audience || !claims.sub) throw new Error('Identity token claims are invalid.');
   if (Number(claims.exp || 0) <= Math.floor(Date.now() / 1000)) throw new Error('Identity token has expired.');
   if (expectedNonce && claims.nonce !== expectedNonce && claims.nonce !== createHash('sha256').update(expectedNonce).digest('hex')) throw new Error('Identity token nonce did not match.');
   const jwksResponse = await fetch(config.jwks);
   const jwks = await jwksResponse.json();
   if (!jwksResponse.ok || !Array.isArray(jwks.keys)) throw new Error('Unable to load identity provider signing keys.');
-  const jwk = jwks.keys.find(item => item.kid === header.kid && item.kty === 'RSA');
+  const jwk = jwks.keys.find(item => item.kid === header.kid && item.kty === config.kty && (config.kty !== 'EC' || item.crv === 'P-256'));
   if (!jwk) throw new Error('Identity token signing key was not found.');
   const key = createPublicKey({ key: jwk, format: 'jwk' });
-  const verifier = createVerify('RSA-SHA256');
+  const verifier = createVerify(provider === 'google' ? 'RSA-SHA256' : 'SHA256');
   verifier.update(headerPart + '.' + payloadPart);
   verifier.end();
   const normalizedSignature = signaturePart.replace(/-/g, '+').replace(/_/g, '/');
   const signature = Buffer.from(normalizedSignature + '='.repeat((4 - normalizedSignature.length % 4) % 4), 'base64');
-  if (!verifier.verify(key, signature)) throw new Error('Identity token signature is invalid.');
+  const signatureValid = provider === 'google'
+    ? verifier.verify(key, signature)
+    : verifier.verify(key, signature, { dsaEncoding: 'ieee-p1363' });
+  if (!signatureValid) throw new Error('Identity token signature is invalid.');
   return claims;
 }
 function appleClientSecret() {
