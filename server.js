@@ -608,6 +608,7 @@ app.get('/api/auth/google', authLimiter, (req, res) => {
   res.redirect(url.toString());
 });
 app.get('/api/auth/google/callback', authLimiter, async (req, res) => {
+  const callbackUrl = new URL(PUBLIC_SITE_URL + '/api/auth/google/callback');
   try {
     if (!GOOGLE_AUTH_ENABLED) return res.status(503).send('Google sign-in is not configured yet.');
     const state = String(req.query.state || '');
