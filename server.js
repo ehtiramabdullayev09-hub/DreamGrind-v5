@@ -625,11 +625,10 @@ app.get('/api/auth/google/callback', authLimiter, async (req, res) => {
     });
     const profile = await userInfoResponse.json();
     if (!userInfoResponse.ok || profile.email_verified !== true) return res.status(401).send('Google did not return a verified email address.');
-    const payloadPart = String(tokens.id_token).split('.')[1] || '';
-    const claims = JSON.parse(Buffer.from(payloadPart.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
-    if (claims.iss !== 'https://accounts.google.com' && claims.iss !== 'accounts.google.com') return res.status(401).send('Google identity issuer could not be verified.');
-    if (claims.aud !== GOOGLE_CLIENT_ID || claims.sub !== profile.sub || claims.email !== profile.email) return res.status(401).send('Google identity did not match the verified profile.');
-    const user = await findOrCreateSocialUser({ provider: 'google', subject: profile.sub, email: profile.email, name: profile.name });
+    const nonce = JSON.parse(req.cookies?.dg_oauth_state || '{}').nonce || '';
+    const claims = await verifyProviderIdToken(tokens.id_token, 'google', nonce);
+    if (claims.sub !== profile.sub || claims.email !== profile.email || claims.email_verified !== true) return res.status(401).send('Google identity did not match the verified profile.');
+    const user = await findOrCreateSocialUser({ provider: 'google', subject: claims.sub, email: claims.email, name: profile.name });
     setSession(res, user);
     res.redirect('/');
   } catch (error) {
