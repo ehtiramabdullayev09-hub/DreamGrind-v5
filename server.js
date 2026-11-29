@@ -653,7 +653,7 @@ app.get('/api/auth/apple', authLimiter, (req, res) => {
     client_id: APPLE_CLIENT_ID,
     redirect_uri: PUBLIC_SITE_URL + '/api/auth/apple/callback',
     response_type: 'code',
-    response_mode: 'form_post',
+    response_mode: 'query',
     scope: 'name email',
     state,
     nonce
@@ -664,7 +664,7 @@ app.get('/api/auth/apple/callback', (req, res) => {
   res.status(400).send('Apple sign-in requires the configured POST callback. Please start again from the sign-in button.');
 });
 
-app.post('/api/auth/apple/callback', authLimiter, async (req, res) => {
+app.get('/api/auth/apple/callback', authLimiter, async (req, res) => {
   try {
     if (!APPLE_AUTH_ENABLED) return res.status(503).send('Apple sign-in is not configured yet.');
     const state = String(req.body?.state || '');
