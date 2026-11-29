@@ -659,9 +659,6 @@ app.get('/api/auth/apple', authLimiter, (req, res) => {
   }).toString();
   res.redirect(url.toString());
 });
-app.get('/api/auth/apple/callback', (req, res) => {
-  res.status(400).send('Apple sign-in requires the configured POST callback. Please start again from the sign-in button.');
-});
 
 app.get('/api/auth/apple/callback', authLimiter, async (req, res) => {
   try {
