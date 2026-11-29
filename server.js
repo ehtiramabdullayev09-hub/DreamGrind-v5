@@ -555,6 +555,110 @@ app.get('/api/store-config', (_req, res) => res.set('Cache-Control', 'no-store')
   publicSiteUrl: PUBLIC_SITE_URL
 }));
 
+app.get('/api/auth/google', authLimiter, (req, res) => {
+  if (!GOOGLE_AUTH_ENABLED) return res.status(503).send('Google sign-in is not configured yet.');
+  const state = randomBytes(32).toString('hex');
+  const nonce = randomBytes(32).toString('hex');
+  oauthStateCookie(res, 'google', state, nonce);
+  const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  url.search = new URLSearchParams({
+    client_id: GOOGLE_CLIENT_ID,
+    redirect_uri: PUBLIC_SITE_URL + '/api/auth/google/callback',
+    response_type: 'code',
+    scope: 'openid email profile',
+    state, nonce,
+    prompt: 'select_account'
+  }).toString();
+  res.redirect(url.toString());
+});
+app.get('/api/auth/google/callback', authLimiter, async (req, res) => {
+  try {
+    if (!GOOGLE_AUTH_ENABLED) return res.status(503).send('Google sign-in is not configured yet.');
+    const state = String(req.query.state || '');
+    const code = String(req.query.code || '');
+    if (!verifyOAuthState(req, res, 'google', state) || !code) return res.status(400).send('Google sign-in could not be verified. Please try again.');
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code, client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET,
+        redirect_uri: PUBLIC_SITE_URL + '/api/auth/google/callback',
+        grant_type: 'authorization_code'
+      })
+    });
+    const tokens = await tokenResponse.json();
+    if (!tokenResponse.ok || !tokens.id_token) return res.status(401).send('Google sign-in failed. Please try again.');
+    const userInfoResponse = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+      headers: { Authorization: 'Bearer ' + tokens.access_token }
+    });
+    const profile = await userInfoResponse.json();
+    if (!userInfoResponse.ok || profile.email_verified !== true) return res.status(401).send('Google did not return a verified email address.');
+    const payloadPart = String(tokens.id_token).split('.')[1] || '';
+    const claims = JSON.parse(Buffer.from(payloadPart.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+    if (claims.iss !== 'https://accounts.google.com' && claims.iss !== 'accounts.google.com') return res.status(401).send('Google identity issuer could not be verified.');
+    if (claims.aud !== GOOGLE_CLIENT_ID || claims.sub !== profile.sub || claims.email !== profile.email) return res.status(401).send('Google identity did not match the verified profile.');
+    const user = await findOrCreateSocialUser({ provider: 'google', subject: profile.sub, email: profile.email, name: profile.name });
+    setSession(res, user);
+    res.redirect('/');
+  } catch (error) {
+    console.error('Google OAuth callback failed:', error.message);
+    res.status(500).send('Google sign-in failed. Please try again.');
+  }
+});
+
+app.get('/api/auth/apple', authLimiter, (req, res) => {
+  if (!APPLE_AUTH_ENABLED) return res.status(503).send('Apple sign-in is not configured yet.');
+  const state = randomBytes(32).toString('hex');
+  const nonce = randomBytes(32).toString('hex');
+  oauthStateCookie(res, 'apple', state, nonce);
+  const url = new URL('https://appleid.apple.com/auth/authorize');
+  url.search = new URLSearchParams({
+    client_id: APPLE_CLIENT_ID,
+    redirect_uri: PUBLIC_SITE_URL + '/api/auth/apple/callback',
+    response_type: 'code',
+    response_mode: 'form_post',
+    scope: 'name email',
+    state,
+    nonce
+  }).toString();
+  res.redirect(url.toString());
+});
+app.post('/api/auth/apple/callback', authLimiter, async (req, res) => {
+  try {
+    if (!APPLE_AUTH_ENABLED) return res.status(503).send('Apple sign-in is not configured yet.');
+    const state = String(req.body?.state || '');
+    const code = String(req.body?.code || '');
+    if (!verifyOAuthState(req, res, 'apple', state) || !code) return res.status(400).send('Apple sign-in could not be verified. Please try again.');
+    const tokenResponse = await fetch('https://appleid.apple.com/auth/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code, client_id: APPLE_CLIENT_ID, client_secret: appleClientSecret(),
+        redirect_uri: PUBLIC_SITE_URL + '/api/auth/apple/callback',
+        grant_type: 'authorization_code'
+      })
+    });
+    const tokens = await tokenResponse.json();
+    if (!tokenResponse.ok || !tokens.id_token) return res.status(401).send('Apple sign-in failed. Please try again.');
+    const payloadPart = String(tokens.id_token).split('.')[1] || '';
+    const claims = JSON.parse(Buffer.from(payloadPart.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+    if (claims.iss !== 'https://appleid.apple.com' || claims.aud !== APPLE_CLIENT_ID || !claims.sub || claims.email_verified !== true && claims.email_verified !== 'true') {
+      return res.status(401).send('Apple identity could not be verified.');
+    }
+    let appleName = '';
+    try {
+      const userPayload = typeof req.body.user === 'string' ? JSON.parse(req.body.user) : req.body.user;
+      appleName = [userPayload?.name?.firstName, userPayload?.name?.lastName].filter(Boolean).join(' ');
+    } catch {}
+    const user = await findOrCreateSocialUser({ provider: 'apple', subject: claims.sub, email: claims.email, name: appleName });
+    setSession(res, user);
+    res.redirect('/');
+  } catch (error) {
+    console.error('Apple OAuth callback failed:', error.message);
+    res.status(500).send('Apple sign-in failed. Please try again.');
+  }
+});
+
 app.post('/api/auth/register', authLimiter, async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'Please check your name, email and password.' });
