@@ -665,7 +665,9 @@ app.post('/api/auth/apple/callback', authLimiter, async (req, res) => {
     if (!APPLE_AUTH_ENABLED) return res.status(503).send('Apple sign-in is not configured yet.');
     const state = String(req.body?.state || '');
     const code = String(req.body?.code || '');
+    const oauthRecord = (() => { try { return JSON.parse(req.cookies?.dg_oauth_state || '{}'); } catch { return {}; } })();
     if (!verifyOAuthState(req, res, 'apple', state) || !code) return res.status(400).send('Apple sign-in could not be verified. Please try again.');
+    req.oauthNonce = oauthRecord.nonce || '';
     const tokenResponse = await fetch('https://appleid.apple.com/auth/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -677,7 +679,7 @@ app.post('/api/auth/apple/callback', authLimiter, async (req, res) => {
     });
     const tokens = await tokenResponse.json();
     if (!tokenResponse.ok || !tokens.id_token) return res.status(401).send('Apple sign-in failed. Please try again.');
-    const nonce = JSON.parse(req.cookies?.dg_oauth_state || '{}').nonce || '';
+    const nonce = req.oauthNonce || '';
     const claims = await verifyProviderIdToken(tokens.id_token, 'apple', nonce);
     if (!claims.sub || claims.email_verified !== true && claims.email_verified !== 'true') return res.status(401).send('Apple identity could not be verified.');
     let appleName = '';
