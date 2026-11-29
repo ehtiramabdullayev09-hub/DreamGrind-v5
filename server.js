@@ -612,8 +612,8 @@ app.get('/api/auth/google/callback', authLimiter, async (req, res) => {
     if (!GOOGLE_AUTH_ENABLED) return res.status(503).send('Google sign-in is not configured yet.');
     const state = String(req.query.state || '');
     const code = String(req.query.code || '');
-    const oauthRecord = (() => { try { return JSON.parse(req.cookies?.dg_oauth_state || '{}'); } catch { return {}; } })();
-    if (!verifyOAuthState(req, res, 'google', state) || !code) return res.status(400).send('Google sign-in could not be verified. Please try again.');
+    const oauthRecord = verifyOAuthState(req, res, 'google', state);
+    if (!oauthRecord || !code) return res.status(400).send('Google sign-in could not be verified. Please try again.');
     req.oauthNonce = oauthRecord.nonce || '';
     const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
@@ -669,8 +669,8 @@ app.post('/api/auth/apple/callback', authLimiter, async (req, res) => {
     if (!APPLE_AUTH_ENABLED) return res.status(503).send('Apple sign-in is not configured yet.');
     const state = String(req.body?.state || '');
     const code = String(req.body?.code || '');
-    const oauthRecord = (() => { try { return JSON.parse(req.cookies?.dg_oauth_state || '{}'); } catch { return {}; } })();
-    if (!verifyOAuthState(req, res, 'apple', state) || !code) return res.status(400).send('Apple sign-in could not be verified. Please try again.');
+    const oauthRecord = verifyOAuthState(req, res, 'apple', state);
+    if (!oauthRecord || !code) return res.status(400).send('Apple sign-in could not be verified. Please try again.');
     req.oauthNonce = oauthRecord.nonce || '';
     const tokenResponse = await fetch('https://appleid.apple.com/auth/token', {
       method: 'POST',
