@@ -331,7 +331,7 @@ async function verifyProviderIdToken(token, provider, expectedNonce = '') {
     : { issuer: 'https://appleid.apple.com', audience: APPLE_CLIENT_ID, jwks: 'https://appleid.apple.com/auth/keys' };
   if (claims.iss !== config.issuer || claims.aud !== config.audience || !claims.sub) throw new Error('Identity token claims are invalid.');
   if (Number(claims.exp || 0) <= Math.floor(Date.now() / 1000)) throw new Error('Identity token has expired.');
-  if (expectedNonce && claims.nonce !== expectedNonce) throw new Error('Identity token nonce did not match.');
+  if (expectedNonce && claims.nonce !== expectedNonce && claims.nonce !== createHash('sha256').update(expectedNonce).digest('hex')) throw new Error('Identity token nonce did not match.');
   const jwksResponse = await fetch(config.jwks);
   const jwks = await jwksResponse.json();
   if (!jwksResponse.ok || !Array.isArray(jwks.keys)) throw new Error('Unable to load identity provider signing keys.');
@@ -341,7 +341,8 @@ async function verifyProviderIdToken(token, provider, expectedNonce = '') {
   const verifier = createVerify('RSA-SHA256');
   verifier.update(headerPart + '.' + payloadPart);
   verifier.end();
-  const signature = Buffer.from(signaturePart.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+  const normalizedSignature = signaturePart.replace(/-/g, '+').replace(/_/g, '/');
+  const signature = Buffer.from(normalizedSignature + '='.repeat((4 - normalizedSignature.length % 4) % 4), 'base64');
   if (!verifier.verify(key, signature)) throw new Error('Identity token signature is invalid.');
   return claims;
 }
