@@ -231,6 +231,179 @@ app.get('/sitemap.xml', (_req, res) => {
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 }
+
+function createPaymentReceipt(order) {
+  const issuedAt = order.paymentUpdatedAt || new Date().toISOString();
+  const year = new Date(issuedAt).getUTCFullYear() || new Date().getUTCFullYear();
+  const discount = Math.max(0, Number(order.loyaltyDiscountAzn) || 0);
+  const items = (Array.isArray(order.items) ? order.items : []).map(item => {
+    const unitPrice = Number(item.unitPrice) || 0;
+    const quantity = Math.max(1, Number(item.qty) || 1);
+    return {
+      title: String(item.title || 'Product'),
+      variant: item.variant ? String(item.variant) : null,
+      quantity,
+      unitPrice,
+      lineTotal: Number((unitPrice * quantity).toFixed(2))
+    };
+  });
+  const inferredGross = items.reduce((sum, item) => sum + item.lineTotal, 0);
+  const explicitTax = order.vatAmount ?? order.taxAmount;
+  const taxAmount = explicitTax === null || explicitTax === undefined || !Number.isFinite(Number(explicitTax))
+    ? null
+    : Number(Number(explicitTax).toFixed(2));
+  return {
+    type: 'merchant_payment_receipt',
+    number: 'DG-RCP-' + year + '-' + String(order.id).replace(/[^a-z0-9]/gi, '').toUpperCase(),
+    issuedAt,
+    orderId: String(order.id),
+    seller: {
+      name: String(process.env.BUSINESS_LEGAL_NAME || 'DreamGrind'),
+      taxId: String(process.env.BUSINESS_TAX_ID || ''),
+      address: String(process.env.BUSINESS_ADDRESS || ''),
+      website: PUBLIC_SITE_URL
+    },
+    customer: {
+      name: String(order.name || ''),
+      email: String(order.email || ''),
+      phone: String(order.phone || ''),
+      address: [order.address, order.addressLine2, order.city, order.state || order.region || order.province, order.zip || order.zipCode || order.postalCode || order.postal_code, order.country].filter(Boolean).join(', ')
+    },
+    items,
+    grossSubtotal: Number(Number(order.grossSubtotalAzn ?? inferredGross).toFixed(2)),
+    discount,
+    subtotal: Number(Number(order.subtotal ?? Math.max(0, inferredGross - discount)).toFixed(2)),
+    shipping: Number(Number(order.shipping || 0).toFixed(2)),
+    taxAmount,
+    taxRate: order.taxRate == null ? null : Number(order.taxRate),
+    amountPaid: Number(Number(order.paymentAmount ?? order.total ?? 0).toFixed(2)),
+    currency: 'AZN',
+    paymentProvider: 'Epoint',
+    transactionId: order.paymentTransaction ? String(order.paymentTransaction) : null
+  };
+}
+
+function ensurePaymentReceipt(order) {
+  if (!order || order.receipt) return false;
+  if (!['Paid', 'Refunded'].includes(order.paymentStatus)) return false;
+  if (!order.paymentTransaction && !(Number(order.paymentAmount) > 0)) return false;
+  order.receipt = createPaymentReceipt(order);
+  return true;
+}
+
+function paymentReceiptAvailable(order) {
+  return Boolean(order && (order.receipt || (
+    ['Paid', 'Refunded'].includes(order.paymentStatus) &&
+    (order.paymentTransaction || Number(order.paymentAmount) > 0)
+  )));
+}
+
+function renderPaymentReceiptHtml(order) {
+  const receipt = order.receipt || createPaymentReceipt(order);
+  const isAz = order.country === 'Azerbaijan';
+  const e = escapeHtml;
+  const money = value => Number(value || 0).toLocaleString(isAz ? 'az-AZ' : 'en-GB', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }) + ' AZN';
+  const dateText = new Date(receipt.issuedAt).toLocaleString(isAz ? 'az-AZ' : 'en-GB', {
+    dateStyle: 'medium',
+    timeStyle: 'short'
+  });
+  const refunded = order.paymentStatus === 'Refunded';
+  const labels = isAz ? {
+    title: 'Ödəniş qəbzi', receiptNo: 'Qəbz nömrəsi', orderNo: 'Sifariş nömrəsi',
+    date: 'Tarix', customer: 'Müştəri', delivery: 'Çatdırılma ünvanı',
+    product: 'Məhsul', quantity: 'Say', unit: 'Vahid qiymət', amount: 'Məbləğ',
+    subtotal: 'Məhsulların cəmi', discount: 'Grind Points endirimi',
+    shipping: 'Çatdırılma', tax: 'ƏDV / vergi', taxUnknown: 'Ayrıca göstərilməyib',
+    paid: 'Yekun ödənilib', method: 'Ödəniş üsulu', transaction: 'Əməliyyat ID-si',
+    status: 'Status', paidStatus: 'Ödənilib', refundedStatus: 'Geri qaytarılıb',
+    print: 'PDF kimi saxla / Çap et', printHint: 'Açılan pəncərədə “PDF kimi saxla” seçin.',
+    note: 'Bu sənəd Epoint vasitəsilə həyata keçirilmiş ödənişi təsdiqləyən DreamGrind ödəniş qəbzidir. Dövlətin fiskal e-kassa çeki və ya elektron vergi hesab-fakturası deyil.',
+    thanks: 'DreamGrind seçiminiz üçün təşəkkür edirik!'
+  } : {
+    title: 'Payment Receipt', receiptNo: 'Receipt number', orderNo: 'Order number',
+    date: 'Date', customer: 'Customer', delivery: 'Delivery address',
+    product: 'Product', quantity: 'Qty', unit: 'Unit price', amount: 'Amount',
+    subtotal: 'Items subtotal', discount: 'Grind Points discount',
+    shipping: 'Shipping', tax: 'VAT / tax', taxUnknown: 'Not separately itemised',
+    paid: 'Total paid', method: 'Payment method', transaction: 'Transaction ID',
+    status: 'Status', paidStatus: 'Paid', refundedStatus: 'Refunded',
+    print: 'Save as PDF / Print', printHint: 'Choose “Save as PDF” in the print dialog.',
+    note: 'This is a DreamGrind payment receipt confirming payment through Epoint. It is not a state-issued fiscal e-cash-register receipt or an electronic tax invoice.',
+    thanks: 'Thank you for shopping with DreamGrind.'
+  };
+  const rows = receipt.items.map(item =>
+    '<tr><td><strong>' + e(item.title) + '</strong>' +
+      (item.variant ? '<small>' + e(item.variant) + '</small>' : '') +
+    '</td><td class="numeric">' + e(item.quantity) + '</td><td class="numeric">' +
+      e(money(item.unitPrice)) + '</td><td class="numeric">' + e(money(item.lineTotal)) + '</td></tr>'
+  ).join('');
+  const sellerMeta = [
+    receipt.seller.taxId ? (isAz ? 'VÖEN: ' : 'Tax ID: ') + e(receipt.seller.taxId) : '',
+    receipt.seller.address ? e(receipt.seller.address) : '',
+    receipt.seller.website ? e(receipt.seller.website) : ''
+  ].filter(Boolean).join('<br>');
+  const customerMeta = [
+    '<strong>' + e(receipt.customer.name) + '</strong>',
+    e(receipt.customer.email),
+    e(receipt.customer.phone),
+    receipt.customer.address ? e(receipt.customer.address) : ''
+  ].filter(Boolean).join('<br>');
+  const discountRow = receipt.discount > 0
+    ? '<div class="total-row"><span>' + e(labels.discount) + '</span><strong>−' + e(money(receipt.discount)) + '</strong></div>'
+    : '';
+  const shippingRow = receipt.shipping > 0
+    ? '<div class="total-row"><span>' + e(labels.shipping) + '</span><strong>' + e(money(receipt.shipping)) + '</strong></div>'
+    : '';
+  const taxRow = receipt.taxAmount === null
+    ? '<div class="total-row muted"><span>' + e(labels.tax) + '</span><span>' + e(labels.taxUnknown) + '</span></div>'
+    : '<div class="total-row"><span>' + e(labels.tax) + '</span><strong>' + e(money(receipt.taxAmount)) + '</strong></div>';
+  const transactionRow = receipt.transactionId
+    ? '<div class="meta-row"><span>' + e(labels.transaction) + '</span><strong>' + e(receipt.transactionId) + '</strong></div>'
+    : '';
+  return [
+    '<!doctype html><html lang="' + (isAz ? 'az' : 'en') + '"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">',
+    '<title>' + e(labels.title) + ' ' + e(receipt.number) + ' | DreamGrind</title>',
+    '<style>',
+    '*{box-sizing:border-box}body{margin:0;background:#eef2f5;color:#172b3a;font-family:Arial,Helvetica,sans-serif}',
+    '.toolbar{max-width:850px;margin:24px auto 12px;display:flex;justify-content:flex-end;gap:12px;align-items:center;padding:0 18px}',
+    '.toolbar button{border:0;border-radius:9px;background:#102b3f;color:#fff;padding:12px 18px;font-weight:700;font-size:14px;cursor:pointer}',
+    '.toolbar span{font-size:12px;color:#667784}.sheet{max-width:850px;margin:0 auto 36px;background:#fff;border:1px solid #e1e8ed;border-radius:16px;padding:48px 54px;box-shadow:0 18px 60px rgba(17,42,62,.08)}',
+    '.head{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;border-bottom:2px solid #102b3f;padding-bottom:26px}',
+    '.brand{font-size:26px;font-weight:800;letter-spacing:-.7px;color:#102b3f}.eyebrow{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#0c8c88;font-weight:800;margin-top:9px}',
+    'h1{font-size:25px;margin:0 0 10px;text-align:right}.status{display:inline-block;padding:7px 12px;border-radius:20px;background:' + (refunded ? '#fff0ed' : '#e7f7f1') + ';color:' + (refunded ? '#a63f2c' : '#147454') + ';font-size:11px;font-weight:800;letter-spacing:.7px;text-transform:uppercase}',
+    '.receipt-no{text-align:right;font-size:12px;color:#697987;line-height:1.8;margin-top:12px}.details{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:26px 0}',
+    '.detail-label{font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:#71808c;font-weight:800;margin-bottom:9px}.detail-value{font-size:13px;line-height:1.8;overflow-wrap:anywhere}',
+    'table{width:100%;border-collapse:collapse;margin-top:8px}th{background:#f4f7f9;text-align:left;color:#647481;font-size:10px;text-transform:uppercase;letter-spacing:.9px;padding:13px 10px}td{padding:15px 10px;border-bottom:1px solid #e8edf0;font-size:12px;vertical-align:top}td small{display:block;color:#71808c;margin-top:4px}.numeric{text-align:right;white-space:nowrap}',
+    '.summary{width:min(100%,360px);margin:22px 0 0 auto}.total-row{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid #edf0f2;font-size:12px}.total-row strong{white-space:nowrap}.muted{color:#778692}',
+    '.grand{margin-top:8px;background:#102b3f;color:#fff;border-radius:10px;padding:16px;font-size:14px}.grand strong{font-size:20px}',
+    '.payment{margin-top:26px;border-top:1px solid #e7ecef;padding-top:18px}.meta-row{display:flex;justify-content:space-between;gap:16px;padding:7px 0;font-size:12px}.meta-row span{color:#71808c}.meta-row strong{text-align:right;overflow-wrap:anywhere}',
+    '.notice{margin-top:24px;background:#f7f9fa;border:1px solid #e7ecef;border-radius:10px;padding:14px;color:#5e6e79;font-size:11px;line-height:1.6}.foot{text-align:center;margin-top:26px;color:#72818c;font-size:11px}',
+    '@media(max-width:620px){.toolbar{margin-top:14px;flex-direction:column;align-items:stretch}.toolbar button{width:100%}.sheet{margin:0 10px 20px;padding:26px 18px;border-radius:12px}.head{flex-direction:column}.head-right{width:100%}h1,.receipt-no{text-align:left}.details{grid-template-columns:1fr;gap:16px}.numeric{white-space:normal}th,td{padding:10px 6px;font-size:10px}}',
+    '@page{size:A4;margin:14mm}@media print{body{background:#fff}.toolbar{display:none}.sheet{max-width:none;margin:0;padding:0;border:0;border-radius:0;box-shadow:none}.notice{break-inside:avoid}tr{break-inside:avoid}}',
+    '</style></head><body>',
+    '<div class="toolbar"><span>' + e(labels.printHint) + '</span><button type="button" onclick="window.print()">' + e(labels.print) + '</button></div>',
+    '<main class="sheet"><header class="head"><div><div class="brand">DreamGrind</div><div class="eyebrow">' + e(labels.title) + '</div>',
+    sellerMeta ? '<div class="detail-value muted" style="margin-top:13px">' + sellerMeta + '</div>' : '',
+    '</div><div class="head-right"><h1>' + e(labels.title) + '</h1><div style="text-align:right"><span class="status">' + e(refunded ? labels.refundedStatus : labels.paidStatus) + '</span></div>',
+    '<div class="receipt-no">' + e(labels.receiptNo) + ': <strong>' + e(receipt.number) + '</strong><br>' + e(labels.orderNo) + ': <strong>' + e(order.id) + '</strong><br>' + e(labels.date) + ': ' + e(dateText) + '</div></div></header>',
+    '<section class="details"><div><div class="detail-label">' + e(labels.customer) + '</div><div class="detail-value">' + customerMeta + '</div></div>',
+    '<div><div class="detail-label">' + e(labels.delivery) + '</div><div class="detail-value">' + e(receipt.customer.address || '—') + '</div></div></section>',
+    '<table><thead><tr><th>' + e(labels.product) + '</th><th class="numeric">' + e(labels.quantity) + '</th><th class="numeric">' + e(labels.unit) + '</th><th class="numeric">' + e(labels.amount) + '</th></tr></thead><tbody>',
+    rows || '<tr><td colspan="4">—</td></tr>',
+    '</tbody></table><section class="summary">',
+    '<div class="total-row"><span>' + e(labels.subtotal) + '</span><strong>' + e(money(receipt.grossSubtotal)) + '</strong></div>',
+    discountRow, shippingRow, taxRow,
+    '<div class="total-row grand"><span>' + e(labels.paid) + '</span><strong>' + e(money(receipt.amountPaid)) + '</strong></div></section>',
+    '<section class="payment"><div class="meta-row"><span>' + e(labels.method) + '</span><strong>' + e(receipt.paymentProvider) + '</strong></div>',
+    transactionRow, '<div class="meta-row"><span>' + e(labels.status) + '</span><strong>' + e(refunded ? labels.refundedStatus : labels.paidStatus) + '</strong></div></section>',
+    '<div class="notice">' + e(labels.note) + '</div><div class="foot">' + e(labels.thanks) + '<br>' + e(receipt.seller.website || 'DreamGrind') + '</div></main></body></html>'
+  ].join('');
+}
+
 function renderProductLandingPage(product, countryCode) {
   const markets = { US:{country:'United States',currency:'USD',locale:'en-US'}, CA:{country:'Canada',currency:'CAD',locale:'en-CA'}, UK:{country:'United Kingdom',currency:'GBP',locale:'en-GB'}, AZ:{country:'Azerbaijan',currency:'AZN',locale:'az-AZ'} };
   const market = markets[countryCode] || markets.US;
@@ -1054,6 +1227,13 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
     maxAge: 90 * 24 * 60 * 60 * 1000,
     path: `/api/orders/track/${encodeURIComponent(order.id)}`
   });
+  res.cookie(`dg_receipt_${order.id}`, trackingToken, {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'lax',
+    maxAge: 90 * 24 * 60 * 60 * 1000,
+    path: `/api/orders/${encodeURIComponent(order.id)}/receipt`
+  });
   res.status(201).json({
     order: { id: order.id, status: order.status, createdAt: order.createdAt, total: order.total, subtotal: order.subtotal, loyaltyPointsRedeemed: order.loyaltyPointsRedeemed, loyaltyDiscountAzn: order.loyaltyDiscountAzn },
     requiresShippingQuote: false,
@@ -1161,6 +1341,7 @@ app.post('/api/payment/callback', async (req, res) => {
         order.paymentTransaction = decoded.transaction || null;
         order.paymentAmount = callbackAmount;
         order.paymentUpdatedAt = new Date().toISOString();
+        order.receipt ||= createPaymentReceipt(order);
         if (!wasAlreadyPaid && order.userId && !order.loyaltyPointsAwardedAt) {
           const customer = db.data.users.find(user => user.id === order.userId);
           const grossAzn = Number(order.grossSubtotalAzn ?? (Number(order.marketTotal ?? order.total) * (CURRENCY_TO_AZN[countryCodeFromName(order.country)] || 1))) || 0;
@@ -1203,10 +1384,38 @@ app.post('/api/payment/callback', async (req, res) => {
     });
   }
 });
-app.get('/api/orders/me', requireAuth, (req, res) => {
+app.get('/api/orders/me', requireAuth, async (req, res) => {
   const orders = db.data.orders.filter(o => o.userId === req.user.id);
+  let changed = false;
+  for (const order of orders) if (ensurePaymentReceipt(order)) changed = true;
+  if (changed) await db.write();
   res.set('Cache-Control', 'no-store');
-  res.json({ orders });
+  res.json({ orders: orders.map(order => ({ ...order, receiptAvailable: paymentReceiptAvailable(order) })) });
+});
+
+app.get('/api/orders/:id/receipt', orderLimiter, async (req, res) => {
+  const code = String(req.params.id || '').trim().toUpperCase();
+  const order = db.data.orders.find(item => String(item.id).toUpperCase() === code);
+  if (!order) return res.status(404).send('Receipt not found.');
+  const currentUser = getSessionUser(req);
+  const isOwnerSession = Boolean(currentUser && order.userId && currentUser.id === order.userId);
+  const token = req.cookies?.[`dg_receipt_${order.id}`] || '';
+  const expectedHash = db.data.orderTrackingTokens?.[order.id]?.hash || '';
+  const expiresAt = Number(db.data.orderTrackingTokens?.[order.id]?.expiresAt || 0);
+  const submittedHash = token ? createHash('sha256').update(token).digest('hex') : '';
+  const validToken = Boolean(
+    expiresAt > Date.now() &&
+    /^[a-f0-9]{64}$/i.test(expectedHash) &&
+    /^[a-f0-9]{64}$/i.test(submittedHash) &&
+    timingSafeEqual(Buffer.from(expectedHash, 'hex'), Buffer.from(submittedHash, 'hex'))
+  );
+  if (!isOwnerSession && !validToken) return res.status(401).send('Use the same browser used at checkout or sign in to view this receipt.');
+  if (!paymentReceiptAvailable(order)) return res.status(409).send('The receipt will be available after Epoint confirms payment.');
+  const changed = ensurePaymentReceipt(order);
+  if (changed) await db.write();
+  res.set('Cache-Control', 'no-store');
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  return res.type('html').send(renderPaymentReceiptHtml(order));
 });
 
 app.post('/api/orders/track/:code', orderLimiter, (req, res) => {
@@ -1231,7 +1440,8 @@ app.post('/api/orders/track/:code', orderLimiter, (req, res) => {
   return res.json({ order: {
     id: order.id, status: order.status, paymentStatus: order.paymentStatus, createdAt: order.createdAt,
     trackingNumber: order.trackingNumber || null, trackingUrl: order.trackingUrl || null,
-    total: order.total, currency: order.currency || 'AZN'
+    total: order.total, currency: order.currency || 'AZN',
+    receiptAvailable: paymentReceiptAvailable(order)
   } });
 });
 
@@ -1274,9 +1484,23 @@ res.json({
   newsletter: db.data.newsletter?.length || 0
 });
 });
-app.get('/api/admin/orders', requireAdmin, (_req, res) =>
-  res.json({ orders: db.data.orders })
-);
+app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
+  let changed = false;
+  for (const order of db.data.orders) if (ensurePaymentReceipt(order)) changed = true;
+  if (changed) await db.write();
+  res.set('Cache-Control', 'no-store');
+  res.json({ orders: db.data.orders.map(order => ({ ...order, receiptAvailable: paymentReceiptAvailable(order) })) });
+});
+app.get('/api/admin/orders/:id/receipt', requireAdmin, async (req, res) => {
+  const order = db.data.orders.find(item => String(item.id).toUpperCase() === String(req.params.id || '').toUpperCase());
+  if (!order) return res.status(404).send('Receipt not found.');
+  if (!paymentReceiptAvailable(order)) return res.status(409).send('The receipt will be available after Epoint confirms payment.');
+  const changed = ensurePaymentReceipt(order);
+  if (changed) await db.write();
+  res.set('Cache-Control', 'no-store');
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  return res.type('html').send(renderPaymentReceiptHtml(order));
+});
 app.get('/api/admin/messages', requireAdmin, (_req, res) => res.json({ messages: db.data.messages }));
 app.get('/api/admin/newsletter', requireAdmin, (_req, res) => res.json({ subscribers: db.data.newsletter || [] }));
 app.get('/api/admin/users', requireAdmin, (_req, res) => res.json({ users: db.data.users.map(sanitizeUser) }));

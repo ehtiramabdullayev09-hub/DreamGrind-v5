@@ -64,6 +64,21 @@ test('Epoint payment contract remains present and purchase tracking is paid-only
   assert.match(script, /dg_pending_purchase/);
 });
 
+test('successful Epoint payments create protected customer and admin payment receipts', async () => {
+  const server = await read('server.js');
+  const script = await read('public/script.js');
+  const admin = await read('public/admin.html');
+  assert.match(server, /function createPaymentReceipt\(/);
+  assert.match(server, /order\.receipt \|\|= createPaymentReceipt\(order\)/);
+  assert.match(server, /app\.get\(['"]\/api\/orders\/:id\/receipt['"]/);
+  assert.match(server, /app\.get\(['"]\/api\/admin\/orders\/:id\/receipt['"]/);
+  assert.match(server, /receiptAvailable: paymentReceiptAvailable\(order\)/);
+  assert.match(server, /dg_receipt_/);
+  assert.match(server, /not a state-issued fiscal e-cash-register receipt/i);
+  assert.match(script, /View receipt \/ Save PDF/);
+  assert.match(admin, /openOrderReceipt\(/);
+});
+
 test('reviews are tied to paid orders and Merchant feed rejects incomplete identifiers', async () => {
   const server = await read('server.js');
   assert.match(server, /item\.paymentStatus\s*===\s*['"]Paid['"]/);

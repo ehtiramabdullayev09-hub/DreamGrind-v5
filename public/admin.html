@@ -252,7 +252,10 @@ function renderOrders() {
                 >
               </td>
 
-              <td>${new Date(o.createdAt).toLocaleString()}</td>
+              <td>
+                ${new Date(o.createdAt).toLocaleString()}
+                ${o.receiptAvailable ? `<div style="margin-top:8px"><button class="secondary" onclick="openOrderReceipt('${esc(o.id)}')">Open receipt</button></div>` : '<div class="muted" style="margin-top:8px">Receipt after payment</div>'}
+              </td>
 
               <td>
                 <button onclick="saveOrder('${esc(o.id)}')">Save</button>
@@ -264,6 +267,7 @@ function renderOrders() {
     </table>
   `;
 }
+function openOrderReceipt(id){window.open('/api/admin/orders/'+encodeURIComponent(id)+'/receipt','_blank','noopener,noreferrer');}
 async function saveOrder(id){try{const status=$('st-'+id).value;const tracking=$('tr-'+id).value.trim();const trackingUrl=$('tu-'+id).value.trim();if(trackingUrl&&!/^https:\/\//i.test(trackingUrl)){flash('Carrier tracking URL must start with https://',false);return;}await api('/api/admin/orders/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status,trackingNumber:tracking||null,trackingUrl:trackingUrl||null})});flash('Order updated.');await loadAll()}catch(e){flash(e.message,false)}}
 async function createAzPaymentLink(id){
   const field=$('azship-'+id);

@@ -1890,7 +1890,7 @@ async function renderGrindPointsPanel() {
       const d = await r.json();
       if (!r.ok) { showToast('Please log in first'); return; }
       const orders = d.orders || [];
-      $('modalRoot').innerHTML = `<div class="modal-overlay" onclick="closeModal(event)"><div class="modal"><div class="modal-head"><h2>My orders</h2><button class="close-btn" onclick="closeModal()">✕</button></div>${orders.length ? orders.map(o => `<div class="note-box" style="margin-bottom:9px"><strong>${escapeHtml(o.id)}</strong><br>${new Date(o.createdAt).toLocaleString()}<br>Status: ${escapeHtml(o.status)}<br>Total: ${o.total == null ? 'Delivery quote pending' : money(o.total, 'AZN')}<br><button class="text-button" data-track-order="${escapeHtml(o.id)}" data-track-email="${escapeHtml(o.email || '')}">Track order</button></div>`).join('') : '<p class="muted">No orders yet.</p>'}</div></div>`;
+      $('modalRoot').innerHTML = `<div class="modal-overlay" onclick="closeModal(event)"><div class="modal"><div class="modal-head"><h2>My orders</h2><button class="close-btn" onclick="closeModal()">✕</button></div>${orders.length ? orders.map(o => `<div class="note-box" style="margin-bottom:9px"><strong>${escapeHtml(o.id)}</strong><br>${new Date(o.createdAt).toLocaleString()}<br>Status: ${escapeHtml(o.status)}<br>Total: ${o.total == null ? 'Delivery quote pending' : money(o.total, 'AZN')}<br><button class="text-button" data-track-order="${escapeHtml(o.id)}" data-track-email="${escapeHtml(o.email || '')}">Track order</button>${o.receiptAvailable ? `<br><a class="text-button" href="/api/orders/${encodeURIComponent(o.id)}/receipt" target="_blank" rel="noopener noreferrer">${localStorage.getItem('dg_language') === 'az' ? 'Ödəniş qəbzini aç' : 'Open payment receipt'}</a>` : ''}</div>`).join('') : '<p class="muted">No orders yet.</p>'}</div></div>`;
       $('modalRoot').querySelectorAll('[data-track-order]').forEach(button => {
         button.addEventListener('click', () => {
           const code = button.dataset.trackOrder || '';
@@ -2090,7 +2090,10 @@ async function renderGrindPointsPanel() {
           : '<p class="muted" style="margin-top:12px">' + (langAz ? 'Daşıyıcı izləmə nömrəsi sifarişə əlavə ediləndə burada görünəcək.' : 'Carrier tracking details will appear here once they are added to your order.') + '</p>';
         const totalMarkup = Number.isFinite(Number(order.total))
           ? '<p><strong>' + (langAz ? 'Yekun məbləğ:' : 'Order total:') + '</strong> ' + money(Number(order.total), order.currency || 'AZN') + '</p>' : '';
-        $('trackingResult').innerHTML = '<div class="tracking-result"><div class="tracking-meta"><div><strong>' + (langAz ? 'Sifariş' : 'Order') + ' ' + escapeHtml(order.id) + '</strong><div class="muted">' + (langAz ? 'Yaradılma tarixi' : 'Created') + ' ' + new Date(order.createdAt).toLocaleString() + '</div></div><div class="tracking-status">' + escapeHtml(order.status) + '</div></div><p><strong>' + (langAz ? 'Ödəniş:' : 'Payment:') + '</strong> ' + escapeHtml(paymentLabel) + '</p>' + totalMarkup + carrierMarkup + '</div>';
+        const receiptMarkup = order.receiptAvailable
+          ? '<p style="margin-top:14px"><a class="primary-button" style="display:inline-flex;text-decoration:none" href="/api/orders/' + encodeURIComponent(order.id) + '/receipt" target="_blank" rel="noopener noreferrer">' + (langAz ? 'Ödəniş qəbzini aç / PDF saxla' : 'View receipt / Save PDF') + '</a></p>'
+          : '';
+        $('trackingResult').innerHTML = '<div class="tracking-result"><div class="tracking-meta"><div><strong>' + (langAz ? 'Sifariş' : 'Order') + ' ' + escapeHtml(order.id) + '</strong><div class="muted">' + (langAz ? 'Yaradılma tarixi' : 'Created') + ' ' + new Date(order.createdAt).toLocaleString() + '</div></div><div class="tracking-status">' + escapeHtml(order.status) + '</div></div><p><strong>' + (langAz ? 'Ödəniş:' : 'Payment:') + '</strong> ' + escapeHtml(paymentLabel) + '</p>' + totalMarkup + receiptMarkup + carrierMarkup + '</div>';
       } catch (error) {
         console.error('ORDER TRACKING ERROR:', error);
         $('trackingResult').innerHTML = '<p class="muted">' + (langAz ? 'Sifarişi yoxlamaq mümkün olmadı. Yenidən cəhd edin.' : 'Unable to check your order right now. Please try again.') + '</p>';
@@ -2288,7 +2291,12 @@ async function handlePaymentReturn() {
       state.cart = [];
       saveAll();
     }
-    showToast(`Payment confirmed. Order ${returnedOrderId}. Thank you!`);
+    showToast(`Payment confirmed. Order ${returnedOrderId}. Your payment receipt is ready in order tracking.`);
+    if ($('trackInput') && $('trackingResult')) {
+      $('trackInput').value = returnedOrderId;
+      window.location.hash = 'track';
+      await trackOrder();
+    }
   } else if (order?.paymentStatus === 'Refunded') {
     showToast(`Order ${returnedOrderId} has been refunded. Contact support if you need assistance.`);
   } else if (order?.paymentStatus === 'Failed' || paymentReturnStatus === 'error') {
